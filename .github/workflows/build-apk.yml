@@ -14,7 +14,7 @@ concurrency:
 
 env:
   APP_ID: vn.mina.khampha
-  APP_NAME: "Mina Khám Phá"
+  APP_NAME: "Mina khám phá"
   APK_NAME: MinaKhamPha.apk
   KEYSTORE: android/mina-release.keystore
   KEYSTORE_PASS: minakhampha
@@ -47,7 +47,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg gettext ninja-build p7zip-full libgl1-mesa-dev libxkbcommon-dev
-          python3 -m pip install --user --break-system-packages aqtinstall piper-tts
+          python3 -m pip install --user --break-system-packages aqtinstall piper-tts polib
 
       - name: Cai Qt 6 (may tinh + Android arm64)
         run: |
@@ -82,6 +82,14 @@ jobs:
           sed -i "s|<string name=\"app_name\">GCompris</string>|<string name=\"app_name\">$APP_NAME</string>|" android/strings.xml
           sed -i "s|android:label=\"GCompris\"|android:label=\"$APP_NAME\"|" android/AndroidManifest.xml.cmake
           grep -n "applicationId" android/build.gradle
+          sed -i 's|    title: "GCompris"|    title: "Mina khám phá"|' src/core/main.qml
+          sed -i 's|            { "text": "American English", "locale": "en_US.UTF-8" },|&\n            { "text": "Tiếng Việt", "locale": "vi_VN.UTF-8" },|' src/core/LanguageList.qml
+          grep -n "vi_VN" src/core/LanguageList.qml
+
+      - name: Tao ban dich tieng Viet
+        run: |
+          python3 tools/vi/make_vi_po.py
+          msgfmt -c -o /dev/null poqm/vi/gcompris_qt.po && echo "Ban dich hop le"
 
       - name: Tao khoa ky APK (lan dau)
         run: |
@@ -240,7 +248,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.${{ github.run_number }}
-          name: Mina Khám Phá v1.${{ github.run_number }}
+          name: Mina khám phá v1.${{ github.run_number }}
           body: |
             Bản dựng tự động từ GCompris (Qt ${{ env.QT_VERSION }}), có giọng đọc tiếng Việt.
             Tải tệp MinaKhamPha.apk để cài trên máy Android 64-bit (Android 9 trở lên).
