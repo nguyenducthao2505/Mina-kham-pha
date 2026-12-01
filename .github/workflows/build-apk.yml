@@ -1,0 +1,246 @@
+name: Dung APK Mina Kham Pha
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk
+  cancel-in-progress: true
+
+env:
+  APP_ID: vn.mina.khampha
+  APP_NAME: "Mina Khám Phá"
+  APK_NAME: MinaKhamPha.apk
+  KEYSTORE: android/mina-release.keystore
+  KEYSTORE_PASS: minakhampha
+  QT_SERIES: "6.11"
+  QT_DIR: /home/runner/Qt
+
+jobs:
+  build:
+    if: ${{ !contains(github.event.head_commit.message, '[skip ci]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Lay ma nguon
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Giai phong dung luong dia
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift || true
+          df -h /
+
+      - name: Cai Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cai cong cu he thong
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg ninja-build p7zip-full libgl1-mesa-dev libxkbcommon-dev
+          python3 -m pip install --user --break-system-packages aqtinstall piper-tts
+
+      - name: Cai Qt 6 (may tinh + Android arm64)
+        run: |
+          set -e
+          ALL=$(python3 -m aqt list-qt linux desktop | tr ' ' '\n' | grep -E '^6\.[0-9]+\.[0-9]+$' | sort -V)
+          V=$(echo "$ALL" | grep -E "^${QT_SERIES}\." | tail -1)
+          [ -z "$V" ] && V=$(echo "$ALL" | tail -1)
+          echo "Phien ban Qt: $V"
+          echo "QT_VERSION=$V" >> $GITHUB_ENV
+          WANT="qtmultimedia qtsensors qtgraphs qtquick3d qtshadertools qtquicktimeline qt5compat qtimageformats"
+          DESK_ARCH=$(python3 -m aqt list-qt linux desktop --arch $V | tr ' ' '\n' | grep -E 'gcc_64' | head -1)
+          AVAIL=$(python3 -m aqt list-qt linux desktop --modules $V $DESK_ARCH | tr ' ' '\n')
+          MODS=""; for m in $WANT; do echo "$AVAIL" | grep -qx "$m" && MODS="$MODS $m"; done
+          echo "Desktop $DESK_ARCH, mo-dun:$MODS"
+          python3 -m aqt install-qt linux desktop $V $DESK_ARCH -O $QT_DIR -m $MODS
+          HOST=linux
+          python3 -m aqt list-qt linux android --arch $V >/dev/null 2>&1 || HOST=all_os
+          AAVAIL=$(python3 -m aqt list-qt $HOST android --modules $V android_arm64_v8a | tr ' ' '\n')
+          AMODS=""; for m in $WANT; do echo "$AAVAIL" | grep -qx "$m" && AMODS="$AMODS $m"; done
+          echo "Android ($HOST), mo-dun:$AMODS"
+          python3 -m aqt install-qt $HOST android $V android_arm64_v8a -O $QT_DIR -m $AMODS
+          ls $QT_DIR/$V
+          echo "QT_DESKTOP=$(ls -d $QT_DIR/$V/gcc_64 $QT_DIR/$V/linux_gcc_64 2>/dev/null | head -1)" >> $GITHUB_ENV
+          echo "QT_ANDROID=$QT_DIR/$V/android_arm64_v8a" >> $GITHUB_ENV
+
+      - name: Doi ten va ma goi ung dung
+        run: |
+          set -e
+          sed -i "s|minSdkVersion 28|applicationId \"$APP_ID\"\n        minSdkVersion 28|" android/build.gradle
+          sed -i "s|<string name=\"app_name\">GCompris</string>|<string name=\"app_name\">$APP_NAME</string>|" android/strings.xml
+          sed -i "s|android:label=\"GCompris\"|android:label=\"$APP_NAME\"|" android/AndroidManifest.xml.cmake
+          grep -n "applicationId" android/build.gradle
+
+      - name: Tao khoa ky APK (lan dau)
+        run: |
+          if [ ! -f "$KEYSTORE" ]; then
+            keytool -genkeypair -v -keystore "$KEYSTORE" -alias gcompris -keyalg RSA -keysize 2048 \
+              -validity 10000 -storepass "$KEYSTORE_PASS" -keypass "$KEYSTORE_PASS" \
+              -dname "CN=Mina Kham Pha, O=Gia dinh, C=VN"
+            echo "NEW_KEYSTORE=1" >> $GITHUB_ENV
+          fi
+          echo "ANDROID_KEYSTORE=$GITHUB_WORKSPACE/$KEYSTORE" >> $GITHUB_ENV
+          echo "ANDROID_KEYSTORE_PASSWD=$KEYSTORE_PASS" >> $GITHUB_ENV
+
+      - name: Tao giong doc tieng Viet
+        run: |
+          set -e
+          mkdir -p /tmp/piper && cd /tmp/piper
+          BASE=https://huggingface.co/rhasspy/piper-voices/resolve/main/vi/vi_VN/vais1000/medium
+          curl -fsSL -o vi.onnx "$BASE/vi_VN-vais1000-medium.onnx"
+          curl -fsSL -o vi.onnx.json "$BASE/vi_VN-vais1000-medium.onnx.json"
+          cat > /tmp/piper/make_voices.py <<'PYEOF'
+          import os, subprocess, wave, sys
+          from piper import PiperVoice
+
+          OUT = sys.argv[1]
+          voice = PiperVoice.load("/tmp/piper/vi.onnx")
+
+          V = {}
+          # Chu so va so dem
+          digits = ["không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín"]
+          for i, t in enumerate(digits):
+              V["alphabet/U%04X" % (0x30 + i)] = t
+          tens = ["mười", "mười một", "mười hai", "mười ba", "mười bốn", "mười lăm",
+                  "mười sáu", "mười bảy", "mười tám", "mười chín", "hai mươi"]
+          for i, t in enumerate(tens):
+              V["alphabet/%d" % (10 + i)] = t
+          # Chu cai (doc theo am, nhu sach Tieng Viet lop 1)
+          letters = {
+              "a": "a", "b": "bờ", "c": "cờ", "d": "dờ", "e": "e", "f": "ép phờ", "g": "gờ",
+              "h": "hờ", "i": "i", "j": "gi", "k": "ca", "l": "lờ", "m": "mờ", "n": "nờ",
+              "o": "o", "p": "pờ", "q": "quờ", "r": "rờ", "s": "sờ", "t": "tờ", "u": "u",
+              "v": "vờ", "w": "vê kép", "x": "xờ", "y": "i dài", "z": "dét",
+              "ă": "á", "â": "ớ", "đ": "đờ", "ê": "ê", "ô": "ô", "ơ": "ơ", "ư": "ư",
+          }
+          for ch, t in letters.items():
+              V["alphabet/U%04X" % ord(ch)] = t
+          # Mau sac
+          V.update({
+              "colors/black": "màu đen", "colors/blue": "màu xanh dương", "colors/brown": "màu nâu",
+              "colors/green": "màu xanh lá cây", "colors/grey": "màu xám", "colors/orange": "màu cam",
+              "colors/pink": "màu hồng", "colors/purple": "màu tím", "colors/red": "màu đỏ",
+              "colors/white": "màu trắng", "colors/yellow": "màu vàng",
+          })
+          # Loi khen va cau dung chung
+          V.update({
+              "misc/about": "Giới thiệu", "misc/awesome": "Tuyệt vời!", "misc/back": "Quay lại",
+              "misc/by": "nhân", "misc/check_answer": "Kiểm tra đáp án",
+              "misc/click_on_letter": "Con hãy bấm vào chữ cái", "misc/configuration": "Cài đặt",
+              "misc/congratulation": "Chúc mừng con!", "misc/equal": "bằng",
+              "misc/fantastic": "Xuất sắc!", "misc/good": "Giỏi lắm!", "misc/great": "Hay quá!",
+              "misc/help": "Trợ giúp", "misc/level": "Cấp độ", "misc/minus": "trừ",
+              "misc/outof": "trên", "misc/perfect": "Hoàn hảo!", "misc/plus": "cộng",
+              "misc/quit": "Thoát", "misc/super": "Siêu quá!", "misc/try_again": "Con thử lại nhé!",
+              "misc/waytogo": "Làm tốt lắm!",
+              "misc/welcome": "Chào mừng con đến với Mina Khám Phá!",
+          })
+
+          def synth(text, path):
+              with wave.open(path, "wb") as w:
+                  if hasattr(voice, "synthesize_wav"):
+                      voice.synthesize_wav(text, w)
+                  else:
+                      voice.synthesize(text, w)
+
+          n = 0
+          for key, text in V.items():
+              ogg = os.path.join(OUT, "vi", key + ".ogg")
+              os.makedirs(os.path.dirname(ogg), exist_ok=True)
+              wav = "/tmp/piper/tmp.wav"
+              synth(text, wav)
+              subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", wav,
+                              "-af", "adelay=150|150,apad=pad_dur=0.2",
+                              "-c:a", "libvorbis", "-q:a", "5", ogg], check=True)
+              n += 1
+          print("Da tao", n, "tep giong doc")
+          PYEOF
+          rm -rf /tmp/voices && mkdir -p /tmp/voices/voices-ogg
+          python3 /tmp/piper/make_voices.py /tmp/voices/voices-ogg
+          cd /tmp/voices
+          {
+            echo '<!DOCTYPE RCC><RCC version="1.0">'
+            echo '<qresource prefix="/gcompris/data">'
+            find voices-ogg -name '*.ogg' | sort | sed 's|.*|    <file>&</file>|'
+            echo '</qresource>'
+            echo '</RCC>'
+          } > voices-vi.qrc
+          STAMP=$(date -u +%Y-%m-%d-%H-%M-%S)
+          RCC=$(ls $QT_DESKTOP/libexec/rcc $QT_DESKTOP/bin/rcc 2>/dev/null | head -1)
+          $RCC --format-version 2 --binary voices-vi.qrc -o voices-vi-$STAMP.rcc
+          echo "VI_RCC=/tmp/voices/voices-vi-$STAMP.rcc" >> $GITHUB_ENV
+          ls -la /tmp/voices
+
+      - name: Cau hinh CMake
+        run: |
+          set -e
+          mkdir -p build && cd build
+          cmake -G "Unix Makefiles" \
+            -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake \
+            -DCMAKE_ANDROID_API=28 -DANDROID_PLATFORM=28 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_SDK_ROOT=$ANDROID_SDK_ROOT \
+            -DQT_HOST_PATH=$QT_DESKTOP \
+            -DCMAKE_FIND_ROOT_PATH=$QT_ANDROID/lib/ \
+            -DCMAKE_PREFIX_PATH=$QT_ANDROID/lib/cmake/Qt6 \
+            -Wno-dev \
+            -DUSE_16KB_PAGESIZE=ON \
+            -DQML_BOX2D_MODULE=submodule \
+            -DWITH_DOWNLOAD=OFF \
+            -DWITH_KIOSK_MODE=OFF \
+            "-DDOWNLOAD_ASSETS=words,music,en_US" \
+            ..
+
+      - name: Bien dich
+        run: cd build && make -j$(nproc)
+
+      - name: Dong goi hinh anh, am nhac va giong doc
+        run: |
+          set -e
+          cd build
+          make getAssets
+          D=android-build/assets/data3/voices-ogg
+          mkdir -p $D
+          cp "$VI_RCC" $D/
+          (cd $D && md5sum $(basename "$VI_RCC") >> Contents && cat Contents)
+          du -sh android-build/assets/data3/*
+
+      - name: Tao APK da ky
+        run: |
+          set -e
+          cd build
+          make apk_aligned_signed
+          APK=$(find android-build -name '*release-signed-aligned*.apk' | head -1)
+          [ -z "$APK" ] && APK=$(find android-build -name '*.apk' | grep -v unsigned | head -1)
+          ls -la "$APK"
+          cp "$APK" "$GITHUB_WORKSPACE/$APK_NAME"
+
+      - name: Luu khoa ky vao repository (lan dau)
+        if: env.NEW_KEYSTORE == '1'
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "Them khoa ky APK [skip ci]"
+          file_pattern: android/mina-release.keystore
+          add_options: "-f"
+
+      - name: Phat hanh ban moi
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.${{ github.run_number }}
+          name: Mina Khám Phá v1.${{ github.run_number }}
+          body: |
+            Bản dựng tự động từ GCompris (Qt ${{ env.QT_VERSION }}), có giọng đọc tiếng Việt.
+            Tải tệp MinaKhamPha.apk để cài trên máy Android 64-bit (Android 9 trở lên).
+          files: ${{ env.APK_NAME }}
+          make_latest: true
