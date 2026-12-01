@@ -6,6 +6,7 @@ on:
     branches: [master]
     paths:
       - tools/vi/translate_mt.py
+      - .github/workflows/translate.yml
 
 permissions:
   contents: write
@@ -37,7 +38,7 @@ jobs:
       - name: Cai thu vien dich may
         run: |
           pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
-          pip install --quiet transformers sentencepiece protobuf polib
+          pip install --quiet "transformers>=4.44,<5" sentencepiece protobuf polib
 
       - name: Dich may
         id: mt
