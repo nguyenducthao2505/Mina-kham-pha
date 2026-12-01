@@ -1,8 +1,8 @@
 # Tao ban dich tieng Viet (poqm/vi/gcompris_qt.po) cho Mina kham pha.
 # Dung ban dich tieng Phap lam khuon (de lay day du cac cau goc tieng Anh).
-# Cau co trong bang VI duoi day -> dung ban dich tieng Viet.
-# Cau con lai co chu "GCompris" -> giu tieng Anh nhung doi ten thanh "Mina khám phá".
-# Cau con lai khac -> de trong (app tu hien tieng Anh).
+# Thu tu uu tien: bang VI (dich tay) > du lieu tieng Viet (DATA, COMMENT_DATA)
+# > ban dich may trong tools/vi/vi_mt.json > doi ten "GCompris" thanh "Mina khám phá".
+import json
 import os
 import polib
 
@@ -129,39 +129,82 @@ VI = {
 }
 
 
+# Du lieu cho cac tro choi (chu cai, sap xep cau), viet rieng cho tieng Viet.
+DATA = {
+    "Asia|Georgia": "Gruzia",
+    "a|b|c|d|e": "a|ă|â|b|c",
+    "c|f|g|l|m": "c|đ|g|l|m",
+    "v|w|x|y|z": "u|ư|v|x|y",
+    "a|b|d|f|g": "a|â|d|ê|g",
+    "a|b|c|d|e|f|g|h|i|j|k|l|m|n|o|p|q|r|s|t|u|v|w|x|y|z":
+        "a|ă|â|b|c|d|đ|e|ê|g|h|i|k|l|m|n|o|ô|ơ|p|q|r|s|t|u|ư|v|x|y",
+}
+
+# Nhan dien theo ghi chu cho nguoi dich (cau goc qua dai de lam khoa).
+COMMENT_DATA = {
+    "between 3 and 5 words":
+        "Con mèo|đang|ngủ.\nNgôi nhà|màu|đỏ.\nBé|đọc|sách.\nBạn|em|rất|ngoan.\nBông hoa|thật|đẹp!\n"
+        "Anh|nhảy|xuống|hồ bơi.\nChị Lan|muốn|một|quyển sách mới.\nMẹ|làm|bánh mì|cho em.\n"
+        "Hổ|sống|trong|rừng.\nBóng đá|là|môn|thể thao đồng đội.",
+    "between 6 and 10 words":
+        "Mặt trời|chiếu sáng|trên|bầu trời|xanh|mỗi sáng.\nCác bạn nhỏ|thích|chơi|ngoài sân|vào|buổi chiều.\n"
+        "Con|có|đi|ăn trưa|với|bà|không?\nBạn gái|buộc|dây giày|rồi|chạy|ra|sân.\n"
+        "Nam|bị|đau bụng|sau khi|ăn|năm|cái kẹo.\nGia đình|em|đi|biển|vào|mỗi|mùa hè.\n"
+        "Chú Hùng|tặng|em|một|chiếc|xe tải|màu đỏ.\nMẹ|em|nấu|cơm|rất|ngon|mỗi tối.\n"
+        "Chú mèo|nằm|ngủ|dưới|gốc cây|to.\nEm|tưới|nước|cho|cây|mỗi|buổi sáng.",
+}
+
+MT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vi_mt.json")
+
+
 def rename(text):
     return text.replace("GCompris'", APP).replace("GCompris", APP)
 
 
 def main(src, dst):
+    mt = {}
+    if os.path.exists(MT_FILE):
+        with open(MT_FILE, encoding="utf-8") as f:
+            mt = json.load(f)
     po = polib.pofile(src)
     po.metadata["Language"] = "vi"
     po.metadata["Language-Team"] = "Mina kham pha"
     po.metadata["Plural-Forms"] = "nplurals=1; plural=0;"
-    done = renamed = 0
+    n_vi = n_data = n_mt = n_ren = n_none = 0
     for e in po:
         if e.obsolete:
             continue
         if "fuzzy" in e.flags:
             e.flags.remove("fuzzy")
+        comments = (e.comment or "") + " " + (e.tcomment or "")
+        key = e.msgid_plural or e.msgid
+        cdata = [v for k, v in COMMENT_DATA.items() if k in comments]
         if e.msgid in VI:
             text = VI[e.msgid]
-            done += 1
+            n_vi += 1
+        elif e.msgid in DATA:
+            text = DATA[e.msgid]
+            n_data += 1
+        elif cdata:
+            text = cdata[0]
+            n_data += 1
+        elif key in mt or e.msgid in mt:
+            text = mt.get(key) or mt.get(e.msgid)
+            n_mt += 1
         elif "GCompris" in e.msgid:
-            text = rename(e.msgid)
-            renamed += 1
+            text = rename(key)
+            n_ren += 1
         else:
             text = ""
+            n_none += 1
         if e.msgid_plural:
-            if not text and "GCompris" in e.msgid_plural:
-                text = rename(e.msgid_plural)
             e.msgstr_plural = {0: text}
         else:
             e.msgstr = text
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     po.save(dst)
-    print("Dich tieng Viet:", done, "cau; doi ten:", renamed, "cau; tong:", len(po))
-
+    print("Dich tay: %d; du lieu: %d; dich may: %d; chi doi ten: %d; con tieng Anh: %d"
+          % (n_vi, n_data, n_mt, n_ren, n_none))
 
 if __name__ == "__main__":
     main("poqm/fr/gcompris_qt.po", "poqm/vi/gcompris_qt.po")
