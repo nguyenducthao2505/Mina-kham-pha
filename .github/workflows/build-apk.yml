@@ -81,6 +81,8 @@ jobs:
           sed -i "s|minSdkVersion 28|applicationId \"$APP_ID\"\n        minSdkVersion 28|" android/build.gradle
           sed -i "s|<string name=\"app_name\">GCompris</string>|<string name=\"app_name\">$APP_NAME</string>|" android/strings.xml
           sed -i "s|android:label=\"GCompris\"|android:label=\"$APP_NAME\"|" android/AndroidManifest.xml.cmake
+          sed -i "s|android:label=\"@string/app_name\"|android:label=\"$APP_NAME\"|" android/AndroidManifest.xml.cmake
+          grep -n "android:label" android/AndroidManifest.xml.cmake
           grep -n "applicationId" android/build.gradle
           sed -i 's|    title: "GCompris"|    title: "Mina khám phá"|' src/core/main.qml
           sed -i 's|            { "text": "American English", "locale": "en_US.UTF-8" },|&\n            { "text": "Tiếng Việt", "locale": "vi_VN.UTF-8" },|' src/core/LanguageList.qml
