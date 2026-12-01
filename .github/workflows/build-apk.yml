@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 180
     steps:
       - name: Lay ma nguon
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           submodules: recursive
 
@@ -38,7 +38,7 @@ jobs:
           df -h /
 
       - name: Cai Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -46,7 +46,7 @@ jobs:
       - name: Cai cong cu he thong
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg ninja-build p7zip-full libgl1-mesa-dev libxkbcommon-dev
+          sudo apt-get install -y -qq ffmpeg gettext ninja-build p7zip-full libgl1-mesa-dev libxkbcommon-dev
           python3 -m pip install --user --break-system-packages aqtinstall piper-tts
 
       - name: Cai Qt 6 (may tinh + Android arm64)
@@ -70,7 +70,9 @@ jobs:
           echo "Android ($HOST), mo-dun:$AMODS"
           python3 -m aqt install-qt $HOST android $V android_arm64_v8a -O $QT_DIR -m $AMODS
           ls $QT_DIR/$V
-          echo "QT_DESKTOP=$(ls -d $QT_DIR/$V/gcc_64 $QT_DIR/$V/linux_gcc_64 2>/dev/null | head -1)" >> $GITHUB_ENV
+          QD=$(ls -d $QT_DIR/$V/gcc_64 $QT_DIR/$V/linux_gcc_64 2>/dev/null | head -1)
+          echo "QT_DESKTOP=$QD" >> $GITHUB_ENV
+          echo "QT_HOST_PATH=$QD" >> $GITHUB_ENV
           echo "QT_ANDROID=$QT_DIR/$V/android_arm64_v8a" >> $GITHUB_ENV
 
       - name: Doi ten va ma goi ung dung
