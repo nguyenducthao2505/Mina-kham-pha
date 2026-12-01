@@ -157,6 +157,21 @@ COMMENT_DATA = {
 MT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vi_mt.json")
 
 
+def clean(src, out):
+    """Sua loi thuong gap cua ban dich may."""
+    import re
+    had_name = "Name" not in src and re.search(r"(?<=\w)Name\b", out)
+    if had_name:
+        out = re.sub(r"(?<=\w)Name\b", "", out)
+        if len(src.split()) <= 4:
+            # ten rieng ngan (dia danh...): may dich hay nham -> giu nguyen ban goc
+            return None
+    lost = {c for c in src if ord(c) > 127} - set(out)
+    if lost:
+        return None  # mat ky tu dac biet (vi du ×, ü) -> giu nguyen ban goc
+    return out
+
+
 def rename(text):
     return text.replace("GCompris'", APP).replace("GCompris", APP)
 
@@ -188,8 +203,8 @@ def main(src, dst):
         elif cdata:
             text = cdata[0]
             n_data += 1
-        elif key in mt or e.msgid in mt:
-            text = mt.get(key) or mt.get(e.msgid)
+        elif (key in mt or e.msgid in mt) and clean(key, mt.get(key) or mt.get(e.msgid)):
+            text = clean(key, mt.get(key) or mt.get(e.msgid))
             n_mt += 1
         elif "GCompris" in e.msgid:
             text = rename(key)
