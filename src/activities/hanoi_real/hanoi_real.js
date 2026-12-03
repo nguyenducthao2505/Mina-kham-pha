@@ -46,6 +46,11 @@ var colors = [
 
 var nbTowersLessExpectedAndResultOnes
 
+// Snapshot of the reference (rightmost) tower texts, bottom to top, taken at setup.
+// The win check compares the target tower against this, not the live reference tower,
+// so the reference discs can be moved by the user.
+var referenceAnswer = []
+
 function start(items_, activityMode_) {
     items = items_
     activityMode = activityMode_
@@ -124,9 +129,27 @@ function initLevel() {
             }
         }
         while(currentAnswerId < items.numberOfDisc);
+
+        captureReferenceAnswer()
     }
 
     disableNonDraggablediscs()
+}
+
+function captureReferenceAnswer() {
+    referenceAnswer = discTextsOnTower(items.towerModel.itemAt(items.towerModel.model-1))
+}
+
+// Texts of the discs lying on towerImage, from bottom to top
+function discTextsOnTower(towerImage) {
+    var discs = []
+    for(var i = 0 ; i < items.numberOfDisc ; ++i) {
+        var disc = items.discRepeater.itemAt(i)
+        if(disc && disc.towerImage === towerImage)
+            discs.push(disc)
+    }
+    discs.sort(function(a, b) { return a.position - b.position })
+    return discs.map(function(disc) { return disc.text })
 }
 
 function nextLevel()
@@ -214,8 +237,8 @@ function disableNonDraggablediscs()
         }
     }
     else {
-        // In simplified, all the last tower discs are disabled
-        // We disable all except the highest (in position) ones of each tower
+        // In simplified, all discs are disabled except the highest (in position) ones of each tower,
+        // the reference (last) tower included
         var highestOnes = [];
         for(var i = 0 ; i < items.numberOfDisc ; ++i) {
             var disc = items.discRepeater.itemAt(i)
@@ -223,10 +246,7 @@ function disableNonDraggablediscs()
                 continue
 
             disc.enabled = false
-            if(disc.towerImage == items.towerModel.itemAt(items.towerModel.model-1)) {
-                continue;
-            }
-            else if(highestOnes[disc.towerImage] == undefined) {
+            if(highestOnes[disc.towerImage] == undefined) {
                 highestOnes[disc.towerImage] = {"pos": disc.position, "id": i}
             }
             else if(highestOnes[disc.towerImage].pos < disc.position) {
@@ -281,23 +301,13 @@ function checkSolved() {
         }
     }
     else {
-        // Recreate both last towers text
-        var expectedTower = [];
-        var actualTower = [];
-        for(var i = 0 ; i < items.numberOfDisc ; ++i) {
-            var disc = items.discRepeater.itemAt(i);
-            if(disc.towerImage == items.towerModel.itemAt(items.towerModel.model-1)) {
-                actualTower[disc.position] = disc.text
-}
-            else if(disc.towerImage == items.towerModel.itemAt(items.towerModel.model-2)) {
-                expectedTower[disc.position] = disc.text
-            }
-        }
+        // Compare the target tower with the snapshot of the reference answer
+        var targetTower = discTextsOnTower(items.towerModel.itemAt(items.towerModel.model-2))
 
         // Don't check if not the same length
-        var hasWon = (expectedTower.length == actualTower.length)
-        for (var i = 0; hasWon && i < actualTower.length; ++i) {
-            if (expectedTower[i] !== actualTower[i]) hasWon = false
+        var hasWon = (targetTower.length == referenceAnswer.length)
+        for (var i = 0; hasWon && i < referenceAnswer.length; ++i) {
+            if (targetTower[i] !== referenceAnswer[i]) hasWon = false
         }
         if(hasWon) {
             items.hasWon = true
