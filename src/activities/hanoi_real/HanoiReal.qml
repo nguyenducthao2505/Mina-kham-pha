@@ -69,8 +69,8 @@ ActivityBase {
             property Rectangle selectedDisc: null
             property alias discCursor: discCursor
 
-            readonly property int maxMoveIndex: activity.activityMode === "real" ?
-                                                items.numberOfTower - 1 : items.numberOfTower - 2
+            // The last column (reference tower in simplified mode) is reachable in both modes
+            readonly property int maxMoveIndex: items.numberOfTower - 1
         }
 
         readonly property list<real> discSizes: [1.6, 1.3, 1, 0.7, 0.5]
